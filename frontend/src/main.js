@@ -227,6 +227,13 @@ async function boot() {
   show("login");
 }
 
+function friendlyLoginError(e) {
+  const msg = String(e);
+  if (msg.includes("502")) return "The Muse server answered 502 — it is unreachable right now. Try again in a moment.";
+  if (msg.includes("dial") || msg.includes("timeout") || msg.includes("timed out")) return "Couldn't reach the Muse server. Check your connection and try again.";
+  return "Login failed: " + e;
+}
+
 $("do-login").onclick = async () => {
   const path = $("cookie-path").value.trim() || "~/.config/evx/cookies.txt";
   $("login-error").classList.add("hidden");
@@ -235,7 +242,7 @@ $("do-login").onclick = async () => {
     await boot();
   } catch (e) {
     const el = $("login-error");
-    el.textContent = "Login failed: " + e;
+    el.textContent = friendlyLoginError(e);
     el.classList.remove("hidden");
   }
 };

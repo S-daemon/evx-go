@@ -93,10 +93,28 @@ func WSURL(vmID, hatchToken string) string {
 
 // New dials the tunnel and runs the Noise_XX handshake (3 messages with
 // empty payloads). wsURL overrides the tunnel URL (tests: a fake server).
+// The dial is retried a few times: the edge answers 502 while the gateway
+// is briefly unreachable, and one failed handshake should not end the
+// login. Each attempt is independent (fresh keypair, fresh handshake).
 func New(vmID, hatchToken, wsURL string) (*Gateway, error) {
 	if wsURL == "" {
 		wsURL = WSURL(vmID, hatchToken)
 	}
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		var g *Gateway
+		g, err = newOnce(vmID, hatchToken, wsURL)
+		if err == nil {
+			return g, nil
+		}
+		if attempt < 2 {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	return nil, err
+}
+
+func newOnce(vmID, hatchToken, wsURL string) (*Gateway, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	header := http.Header{}
