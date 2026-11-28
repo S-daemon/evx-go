@@ -101,25 +101,49 @@ func (a *App) gateway() (*gateway.Gateway, error) {
 	return a.gw, nil
 }
 
+// withReconnect runs fn against the tunnel; if it fails, the tunnel is
+// re-dialed once and fn runs again. A long-lived WebSocket dies silently
+// on a home network (firewall, antivirus, VPN, idle NAT kill), so a
+// single failure must not brick the app until restart. Only idempotent
+// reads and send-only go through here; NewChat does not retry, because
+// re-running session.start would open a second chat.
+func (a *App) withReconnect(fn func(gw *gateway.Gateway) error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.gw == nil {
+		return fmt.Errorf("not logged in")
+	}
+	if err := fn(a.gw); err == nil {
+		return nil
+	}
+	if err := a.gw.Reconnect(); err != nil {
+		return err
+	}
+	return fn(a.gw)
+}
+
 // ListSessions returns the chats: main first, then pinned, then newest.
 func (a *App) ListSessions() ([]SessionItem, error) {
-	gw, err := a.gateway()
-	if err != nil {
-		return nil, err
-	}
-	res, err := gw.Sessions()
-	if err != nil {
-		return nil, err
-	}
-	m, _ := res.(map[string]any)
-	raw, _ := m["sessions"].([]any)
-	items := make([]SessionItem, 0, len(raw))
-	for _, s := range raw {
-		sm, ok := s.(map[string]any)
-		if !ok || boolField(sm, "archived") {
-			continue
+	var items []SessionItem
+	err := a.withReconnect(func(gw *gateway.Gateway) error {
+		res, err := gw.Sessions()
+		if err != nil {
+			return err
 		}
-		items = append(items, toSession(sm))
+		m, _ := res.(map[string]any)
+		raw, _ := m["sessions"].([]any)
+		items = make([]SessionItem, 0, len(raw))
+		for _, s := range raw {
+			sm, ok := s.(map[string]any)
+			if !ok || boolField(sm, "archived") {
+				continue
+			}
+			items = append(items, toSession(sm))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	// Safety net: the main chat must always be there, even if the server
 	// ever omits it from the list.
@@ -177,17 +201,20 @@ func toSession(s map[string]any) SessionItem {
 // GetHistory returns the newest history events for a chat, oldest first.
 // sessionID "" means the main chat.
 func (a *App) GetHistory(sessionID string, limit int) ([]HistoryEvent, error) {
-	gw, err := a.gateway()
+	var out []HistoryEvent
+	err := a.withReconnect(func(gw *gateway.Gateway) error {
+		evs, err := gw.ChatHistory(limit, sessionID)
+		if err != nil {
+			return err
+		}
+		out = make([]HistoryEvent, 0, len(evs))
+		for _, ev := range evs {
+			out = append(out, toHistoryEvent(ev))
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	evs, err := gw.ChatHistory(limit, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]HistoryEvent, 0, len(evs))
-	for _, ev := range evs {
-		out = append(out, toHistoryEvent(ev))
 	}
 	return out, nil
 }
@@ -250,12 +277,12 @@ func eventOptions(p map[string]any) []string {
 
 // Send opens chat.stream and returns at once. The reply arrives through
 // the history poll (GetHistory), like the Python app's send_only.
+// A dead tunnel is re-dialed once and the send retried: a failed write
+// means the frame never left, so retrying cannot double-send.
 func (a *App) Send(text, sessionID string) error {
-	gw, err := a.gateway()
-	if err != nil {
-		return err
-	}
-	return gw.SendOnly(text, sessionID)
+	return a.withReconnect(func(gw *gateway.Gateway) error {
+		return gw.SendOnly(text, sessionID)
+	})
 }
 
 // NewChat starts a side chat and returns its session id. The server

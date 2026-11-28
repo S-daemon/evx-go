@@ -235,6 +235,31 @@ func TestGatewayChunkedResponseReassembles(t *testing.T) {
 	}
 }
 
+func TestReconnectAfterDeadConnection(t *testing.T) {
+	_, wsURL := startFake(t, false)
+	gw, err := New("vm-test", "tok", wsURL)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer gw.Close()
+
+	// Kill the tunnel the way a firewall/NAT idle kill does.
+	gw.conn.Close(websocket.StatusNormalClosure, "")
+	if _, err := gw.ChatHistory(15, ""); err == nil {
+		t.Fatal("expected history to fail on a dead connection")
+	}
+	if err := gw.Reconnect(); err != nil {
+		t.Fatalf("reconnect: %v", err)
+	}
+	if _, err := gw.ChatHistory(15, ""); err != nil {
+		t.Fatalf("history after reconnect: %v", err)
+	}
+	// A send over the fresh tunnel works too.
+	if err := gw.SendOnly("hola", ""); err != nil {
+		t.Fatalf("sendOnly after reconnect: %v", err)
+	}
+}
+
 func TestSendMessageDoesNothingWhenBaselineFails(t *testing.T) {
 	// A gateway whose history always fails must not open chat.stream.
 	_, wsURL := startFake(t, false)

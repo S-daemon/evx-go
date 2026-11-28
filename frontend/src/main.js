@@ -26,6 +26,17 @@ function setConn(on) {
   const el = $("conn-state");
   el.textContent = on ? "online" : "offline";
   el.classList.toggle("on", on);
+  // The Log in button only makes sense while logged out; showing it
+  // next to "online" reads as if the login never happened.
+  $("login-btn").classList.toggle("hidden", on);
+}
+
+// setStatus shows a connection problem above the chat. Transport errors
+// go here, never into the message list as a fake Muse reply.
+function setStatus(text) {
+  const el = $("status-line");
+  el.textContent = text || "";
+  el.classList.toggle("hidden", !text);
 }
 
 function setThinking(on) {
@@ -96,8 +107,12 @@ async function loadSessions() {
     const res = await ListSessions();
     sessions = (res || []).filter((s) => !isChannel(s.title));
     renderSessions();
+    setConn(true);
+    setStatus("");
   } catch (e) {
     console.warn("sessions failed", e);
+    setConn(false);
+    setStatus("Couldn't load chats — connection lost. Reconnecting…");
   }
 }
 
@@ -143,8 +158,12 @@ async function pollOnce() {
       setThinking(false);
       addMsg("ai", "(still no reply — it may arrive shortly; you can keep writing)");
     }
+    setConn(true);
+    setStatus("");
   } catch (e) {
     console.warn("poll failed", e);
+    setConn(false);
+    setStatus("Connection lost — reconnecting…");
   }
 }
 
@@ -158,7 +177,9 @@ function stopPoll() {
 
 async function sendText(text) {
   text = (text || "").trim();
-  if (!text || !connected) return;
+  if (!text) return;
+  // No connected guard here: the backend re-dials a dead tunnel and
+  // retries the send, so attempting is exactly how it recovers.
   $("input").value = "";
   $("options").innerHTML = "";
   pendingEchoes.add(text);
@@ -166,9 +187,12 @@ async function sendText(text) {
   setThinking(true);
   try {
     await Send(text, currentSession || "");
+    setConn(true);
+    setStatus("");
   } catch (e) {
     setThinking(false);
-    addMsg("ai", "Send failed: " + e);
+    setConn(false);
+    setStatus("Send failed — connection lost. Check the connection and try again.");
     return;
   }
   // The reply arrives through the poll; check soon instead of waiting 8s.

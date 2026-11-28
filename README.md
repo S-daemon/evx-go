@@ -11,7 +11,7 @@ real GUI instead of a terminal UI.
 
 ## Status
 
-**v0.2.1 — CRLF login fix, maximised window, Space Grotesk.** The core works and is tested
+**v0.2.2 — Tunnel reconnect, honest connection errors.** The core works and is tested
 offline against a fake Noise gateway (handshake, envelopes, chunk
 reassembly, chat.history, send + reply polling). The Wails desktop app is
 built on top of it: sidebar with all chats, message list, option-widget

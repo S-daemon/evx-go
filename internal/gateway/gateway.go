@@ -73,14 +73,16 @@ type Reply struct {
 
 // Gateway is one authenticated connection to the personal VM gateway.
 type Gateway struct {
-	vmID   string
-	conn   *websocket.Conn
-	sendCS *noise.CipherState
-	recvCS *noise.CipherState
-	stream int64
-	sendMu sync.Mutex
-	recvMu sync.Mutex
-	chunks map[int64]map[uint32][]byte
+	vmID       string
+	hatchToken string
+	wsURL      string
+	conn       *websocket.Conn
+	sendCS     *noise.CipherState
+	recvCS     *noise.CipherState
+	stream     int64
+	sendMu     sync.Mutex
+	recvMu     sync.Mutex
+	chunks     map[int64]map[uint32][]byte
 }
 
 // WSURL builds the tunnel URL for a VM.
@@ -104,12 +106,40 @@ func New(vmID, hatchToken, wsURL string) (*Gateway, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gateway dial: %w", err)
 	}
-	g := &Gateway{vmID: vmID, conn: conn, chunks: map[int64]map[uint32][]byte{}}
+	g := &Gateway{vmID: vmID, hatchToken: hatchToken, wsURL: wsURL, conn: conn, chunks: map[int64]map[uint32][]byte{}}
 	if err := g.handshake(ctx); err != nil {
 		conn.Close(websocket.StatusInternalError, "handshake failed")
 		return nil, err
 	}
 	return g, nil
+}
+
+// Reconnect drops the current tunnel and dials a fresh one (new Noise
+// handshake, stream ids restart). The desktop app holds one long-lived
+// WebSocket, and a home NAT, firewall, antivirus or VPN can silently
+// kill it while idle; without a re-dial every later call fails until
+// the app restarts.
+func (g *Gateway) Reconnect() error {
+	if g.conn != nil {
+		_ = g.conn.Close(websocket.StatusNormalClosure, "reconnect")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	header := http.Header{}
+	header.Set("User-Agent", UA)
+	header.Set("Origin", "https://muse.ai")
+	conn, _, err := websocket.Dial(ctx, g.wsURL, &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		return fmt.Errorf("gateway re-dial: %w", err)
+	}
+	g.conn = conn
+	g.stream = 0
+	g.chunks = map[int64]map[uint32][]byte{}
+	if err := g.handshake(ctx); err != nil {
+		conn.Close(websocket.StatusInternalError, "handshake failed")
+		return err
+	}
+	return nil
 }
 
 func (g *Gateway) handshake(ctx context.Context) error {
