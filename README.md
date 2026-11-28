@@ -11,13 +11,15 @@ real GUI instead of a terminal UI.
 
 ## Status
 
-**v0.2.4 — Embeds render, resizable window.** The core works and is tested
+**v0.2.5 — Bare workspace paths render.** The core works and is tested
 offline against a fake Noise gateway (handshake, envelopes, chunk
 reassembly, chat.history, send + reply polling, media.raw download). The Wails desktop app is
 built on top of it: sidebar with all chats, message list with images,
 file cards and presentation cards rendered from the event data (the
 `[image:...]` / `[[hatch_widget:...]]` placeholders are stripped, like the
-web app does), option-widget buttons, file attach (sent as text for now),
+web app does — including bare `workspace/...` attachment paths and
+placeholder-only events, fixed in v0.2.5 after a web-sent image showed up
+as raw placeholder text), option-widget buttons, file attach (sent as text for now),
 new chat. The window starts at 1150×650, is resizable, and the layout
 adjusts (sidebar shrinks, then collapses to icons). Other tabs (Feed, Goals,
 Ideas, Tasks, Mail, Files) are honest stubs for now. What is **not** in

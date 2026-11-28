@@ -54,7 +54,7 @@ func TestToHistoryEventImage(t *testing.T) {
 	ev := gateway.Event{
 		"seq": float64(9), "event_name": "message.user",
 		"payload": map[string]any{
-			"role": "user",
+			"role":         "user",
 			"display_text": "look [image:abc123 screenshot.png]",
 			"metadata": map[string]any{"attachments": []any{map[string]any{
 				"path": "sandbox://workspace/screen.png", "mime_type": "image/png",
@@ -74,11 +74,61 @@ func TestToHistoryEventImage(t *testing.T) {
 	}
 }
 
+// Regression: a web-sent image whose attachment path is a bare
+// workspace/... path (no sandbox:// prefix) must still render, and the
+// placeholder must be stripped from the text.
+func TestToHistoryEventBareWorkspacePath(t *testing.T) {
+	ev := gateway.Event{
+		"seq": float64(10), "event_name": "message.user",
+		"payload": map[string]any{
+			"role":         "user",
+			"display_text": "[image:image/png workspace/user/media_library/image/screen.png]\narchivo de prueba. prueba 1. imagen con texto.",
+			"metadata": map[string]any{"attachments": []any{map[string]any{
+				"path": "workspace/user/media_library/image/screen.png", "mime_type": "image/png",
+				"filename": "screen.png", "bytes_len": float64(42000),
+			}}},
+		},
+	}
+	h, ok := toHistoryEvent(ev)
+	if !ok {
+		t.Fatal("image event must not be skipped")
+	}
+	if h.Text != "archivo de prueba. prueba 1. imagen con texto." {
+		t.Fatalf("placeholder not stripped: %q", h.Text)
+	}
+	if len(h.Files) != 1 || h.Files[0].Kind != "image" || h.Files[0].Path != "workspace/user/media_library/image/screen.png" {
+		t.Fatalf("files = %+v", h.Files)
+	}
+}
+
+// Regression: when the event carries no structured file rows at all,
+// the [image:mime path] placeholder in the text is the only trace of
+// the attachment — rebuild the file ref from it.
+func TestToHistoryEventPlaceholderOnly(t *testing.T) {
+	ev := gateway.Event{
+		"seq": float64(11), "event_name": "message.user",
+		"payload": map[string]any{
+			"role":         "user",
+			"display_text": "[image:image/png workspace/user/media_library/image/screen.png]\narchivo de prueba. prueba 1. imagen con texto.",
+		},
+	}
+	h, ok := toHistoryEvent(ev)
+	if !ok {
+		t.Fatal("image event must not be skipped")
+	}
+	if h.Text != "archivo de prueba. prueba 1. imagen con texto." {
+		t.Fatalf("placeholder not stripped: %q", h.Text)
+	}
+	if len(h.Files) != 1 || h.Files[0].Kind != "image" || h.Files[0].Mime != "image/png" || h.Files[0].Path != "workspace/user/media_library/image/screen.png" {
+		t.Fatalf("files = %+v", h.Files)
+	}
+}
+
 func TestToHistoryEventWidgetOptions(t *testing.T) {
 	ev := gateway.Event{
 		"seq": float64(10), "event_name": "message.assistant",
 		"payload": map[string]any{
-			"role":       "assistant",
+			"role":         "assistant",
 			"display_text": "pick one [[hatch_widget:widget-1]]",
 			"widgets": []any{map[string]any{
 				"kind": "option", "widget_id": "widget-1",
@@ -98,7 +148,7 @@ func TestToHistoryEventPresentation(t *testing.T) {
 		"payload": map[string]any{
 			"role": "assistant", "kind": "external_link",
 			"display_text": "[Build #13](https://github.com/x/y/actions/runs/1)",
-			"data": map[string]any{"url": "https://github.com/x/y/actions/runs/1"},
+			"data":         map[string]any{"url": "https://github.com/x/y/actions/runs/1"},
 		},
 	}
 	h, ok := toHistoryEvent(ev)

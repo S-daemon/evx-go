@@ -254,7 +254,10 @@ func (a *App) GetHistory(sessionID string, limit int) ([]HistoryEvent, error) {
 var (
 	widgetRE = regexp.MustCompile(`[ \t]*\[\[?hatch_widget:[^\]\s]+\]\]?`)
 	uploadRE = regexp.MustCompile(`[ \t]*\[(?:image|video|audio|file|document):[^\]\s]+ [^\]]+\]`)
-	linkRE   = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	// Same placeholder shape with captures, to rebuild a FileRef when
+	// the event carries no structured file rows (only the text).
+	uploadParseRE = regexp.MustCompile(`\[(image|video|audio|file|document):([^\]\s]+) ([^\]]+)\]`)
+	linkRE        = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
 )
 
 func toHistoryEvent(ev gateway.Event) (HistoryEvent, bool) {
@@ -289,12 +292,29 @@ func toHistoryEvent(ev gateway.Event) (HistoryEvent, bool) {
 	if name == "delta.presentation" {
 		h.Card = eventCard(p)
 	}
-	if len(h.Options) > 0 {
-		text = widgetRE.ReplaceAllString(text, "")
+	// Fallback: when the event carries no structured file rows, the
+	// [image:mime path] placeholders in the text are the only trace of
+	// the attachment. Rebuild the file refs from them so the image can
+	// still render instead of showing as raw placeholder text.
+	if len(h.Files) == 0 {
+		seen := map[string]bool{}
+		for _, m := range uploadParseRE.FindAllStringSubmatch(text, -1) {
+			path := strings.TrimSpace(m[3])
+			if path == "" || seen[path] {
+				continue
+			}
+			seen[path] = true
+			kind := m[1]
+			if kind == "document" {
+				kind = "file"
+			}
+			h.Files = append(h.Files, FileRef{Path: path, Kind: kind, Mime: m[2]})
+		}
 	}
-	if len(h.Files) > 0 {
-		text = uploadRE.ReplaceAllString(text, "")
-	}
+	// Placeholders are UI artifacts: strip them from the text whether
+	// or not structured files were found, so they never render as text.
+	text = widgetRE.ReplaceAllString(text, "")
+	text = uploadRE.ReplaceAllString(text, "")
 	h.Text = strings.TrimSpace(text)
 	if h.Text == "" && len(h.Files) == 0 && len(h.Options) == 0 && h.Card == nil {
 		return HistoryEvent{}, false
@@ -317,7 +337,10 @@ func eventFiles(p map[string]any) []FileRef {
 		if path == "" || seen[path] {
 			return
 		}
-		if !strings.HasPrefix(path, "sandbox://") && !strings.Contains(path, "/media/raw/") {
+		// Accept sandbox:// URLs, /media/raw/ paths, and bare
+		// workspace/... paths (the form web-sent attachments arrive
+		// with, e.g. workspace/user/media_library/image/screen.png).
+		if !strings.HasPrefix(path, "sandbox://") && !strings.Contains(path, "/media/raw/") && !strings.HasPrefix(path, "workspace/") {
 			return
 		}
 		seen[path] = true
