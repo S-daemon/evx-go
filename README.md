@@ -11,12 +11,12 @@ real GUI instead of a terminal UI.
 
 ## Status
 
-**v0.2.8 — No more accidental untitled chats.** The sidebar now shows
-"Loading chats…" while the tunnel dials, and the + button stays disabled
-until the chats have loaded once (a failed load retries every 5 s
-instead of leaving the sidebar empty). Before, the empty sidebar at
-startup invited a + click that created an untitled thread on the server,
-which then sorted to the top and pushed the wanted thread down. The core works and is tested
+**v0.2.9 — The queue updates in real time.** The poll was every 8 s,
+so a queued message kept its "queued" tag long after the reply had
+landed. Now the app polls every 2 s while a turn is running or messages
+are queued, and back to 8 s when idle, and the poll tick itself drives
+the queue. A failed send also goes back into the queue with its marker
+instead of looking sent and being lost. The core works and is tested
 offline against a fake Noise gateway (handshake, envelopes, chunk
 reassembly, chat.history, send + reply polling, media.raw download). The Wails desktop app is
 built on top of it: sidebar with all chats, message list with images,

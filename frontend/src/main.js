@@ -333,10 +333,24 @@ async function pollOnce() {
 
 function startPoll() {
   stopPoll();
-  pollTimer = setInterval(pollOnce, 8000);
+  schedulePoll();
 }
 function stopPoll() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+}
+// The poll is what notices replies — and a queued message only goes out
+// once a reply is seen. Polling every 8 s left the "queued" tag sitting
+// there long after the reply had landed, so poll every 2 s while a turn
+// is running or messages are queued, and back to 8 s when idle. The
+// tick also drives the queue, so a message that failed to send gets
+// another attempt instead of sitting queued forever.
+function schedulePoll() {
+  const delay = (thinking || sendQueue.length > 0) ? 2000 : 8000;
+  pollTimer = setTimeout(async () => {
+    await pollOnce();
+    if (!thinking) flushQueue();
+    schedulePoll();
+  }, delay);
 }
 
 async function sendText(text) {
@@ -367,7 +381,7 @@ async function sendText(text) {
 // (a flushed queued message); without one, a bubble is drawn here.
 async function sendNow(entry) {
   pendingEchoes.add(entry.text);
-  if (!entry.div) addMsg("user", entry.text);
+  if (!entry.div) entry.div = addMsg("user", entry.text);
   setThinking(true);
   try {
     await Send(entry.text, entry.sessionId || "");
@@ -378,6 +392,17 @@ async function sendNow(entry) {
     setThinking(false);
     setConn(false);
     setStatus("Send failed — connection lost. Check the connection and try again.");
+    // A failed send used to lose the message: it left the queue and its
+    // bubble looked sent. Put it back in the queue, with its marker,
+    // and the poll tick retries it.
+    entry.div.classList.add("queued");
+    if (!entry.div.querySelector(".queued-tag")) {
+      const tag = document.createElement("span");
+      tag.className = "queued-tag";
+      tag.textContent = "queued";
+      entry.div.appendChild(tag);
+    }
+    sendQueue.push(entry);
     return;
   }
   // The reply arrives through the poll; check soon instead of waiting 8s.
