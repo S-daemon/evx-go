@@ -1,0 +1,29 @@
+name: unzip-sources
+on:
+  push:
+    paths:
+      - 'evx-go-sources.zip'
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip sources
+        run: |
+          unzip -o evx-go-sources.zip
+          rm evx-go-sources.zip
+      - name: Commit sources
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "evx-go v0.2.0: Go rewrite, CLI engine + Wails desktop app" || echo "nothing to commit"
+          git push
+      - name: Remove the unzip workflow
+        run: |
+          rm .github/workflows/unzip-sources.yml
+          git add -A
+          git commit -m "Remove the one-shot unzip workflow" || echo "nothing to commit"
+          git push
