@@ -16,6 +16,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - goos: windows
@@ -46,7 +47,9 @@ jobs:
           go build -trimpath -ldflags "-s -w" \
             -o "dist/evx-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" \
             ./cmd/evx
-          ./dist/evx-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} version
+      - name: Smoke test
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: ./dist/evx-linux-amd64 version
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
