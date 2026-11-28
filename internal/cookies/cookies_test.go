@@ -29,6 +29,35 @@ func TestLoadNetscapeKeepsOnlyMuseAI(t *testing.T) {
 	}
 }
 
+func TestLoadNetscapeCRLF(t *testing.T) {
+	// Cookies files written on Windows end lines with CRLF. A stray
+	// \r in a cookie value makes Go's HTTP client reject the whole
+	// Cookie header ("invalid HTTP header value"), so the reader must
+	// strip it.
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	crlf := strings.ReplaceAll(netscape, "\n", "\r\n")
+	if err := os.WriteFile(path, []byte(crlf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	header, err := LoadCookies(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if header != "hatch_sess=SESS1; other=X" {
+		t.Fatalf("got %q", header)
+	}
+	if strings.Contains(header, "\r") {
+		t.Fatalf("header still carries \\r: %q", header)
+	}
+}
+
+func TestJarToHeaderStripsCRLF(t *testing.T) {
+	jar := []Cookie{{Name: "hatch_sess", Value: "S\r"}, {Name: "x", Value: "Y\n"}}
+	if got := JarToHeader(jar); got != "hatch_sess=S; x=Y" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestLoadHeaderLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
 	if err := os.WriteFile(path, []byte("hatch_sess=SESS1; other=X\n"), 0o600); err != nil {

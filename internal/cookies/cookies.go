@@ -29,11 +29,15 @@ type Cookie struct {
 }
 
 // JarToHeader renders a jar as a `Cookie: a=b; c=d` header value.
+// Values are stripped of CR/LF: a cookies file written on Windows ends
+// its lines with CRLF, and a stray \r in a header value makes Go's HTTP
+// client reject the whole request ("invalid HTTP header value").
 func JarToHeader(jar []Cookie) string {
 	parts := make([]string, 0, len(jar))
+	clean := strings.NewReplacer("\r", "", "\n", "")
 	for _, c := range jar {
 		if c.Value != "" {
-			parts = append(parts, c.Name+"="+c.Value)
+			parts = append(parts, c.Name+"="+clean.Replace(c.Value))
 		}
 	}
 	return strings.Join(parts, "; ")
@@ -112,6 +116,9 @@ func LoadCookies(path string) (string, error) {
 func parseNetscape(text string) ([]Cookie, error) {
 	var jar []Cookie
 	for _, line := range strings.Split(text, "\n") {
+		// Windows files end lines with CRLF; a trailing \r would
+		// otherwise stick to the value (the last column).
+		line = strings.TrimSuffix(line, "\r")
 		line = strings.TrimPrefix(line, "#HttpOnly_")
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -127,10 +134,10 @@ func parseNetscape(text string) ([]Cookie, error) {
 		}
 		exp, _ := strconv.ParseInt(strings.TrimSpace(cols[4]), 10, 64)
 		jar = append(jar, Cookie{
-			Name:    cols[5],
-			Value:   cols[6],
-			Domain:  cols[0],
-			Path:    cols[2],
+			Name:    strings.TrimSpace(cols[5]),
+			Value:   strings.TrimSpace(cols[6]),
+			Domain:  strings.TrimSpace(cols[0]),
+			Path:    strings.TrimSpace(cols[2]),
 			Secure:  strings.EqualFold(strings.TrimSpace(cols[3]), "TRUE"),
 			Expires: exp,
 		})

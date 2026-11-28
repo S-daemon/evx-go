@@ -177,7 +177,11 @@ func FetchHatchToken(cookiesHeader, accessToken, vmID string) (string, error) {
 }
 
 // Login runs the full flow. cookiesHeader is the `a=b; c=d` header.
+// CR/LF are stripped: a header value carrying one makes the HTTP
+// client refuse the request, and Windows-written cookies files are
+// full of them.
 func Login(cookiesHeader, vmID string) (*LoginSession, error) {
+	cookiesHeader = strings.NewReplacer("\r", "", "\n", "").Replace(cookiesHeader)
 	if cookiesHeader == "" || !strings.Contains(cookiesHeader, "hatch_sess=") {
 		return nil, &AuthError{"missing cookies (no hatch_sess, no login)"}
 	}
