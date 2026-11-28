@@ -97,16 +97,18 @@ jobs:
         run: wails build -platform windows/amd64
       # Sign the desktop .exe when the certificate secrets exist
       # (CERT_PFX: base64 .pfx, CERT_PASSWORD: its password). The step
-      # is skipped until the secrets are set, so unsigned builds keep
-      # working. The key never leaves GitHub Secrets: it is decoded to
-      # a temp file, imported, used once, then deleted.
+      # always runs but skips itself when the secrets are not set, so
+      # unsigned builds keep working. (The secrets context cannot be
+      # used in an if: expression, so the check lives in the script.)
+      # The key never leaves GitHub Secrets: it is decoded to a temp
+      # file, imported, used once, then deleted.
       - name: Sign desktop app
-        if: ${{ secrets.CERT_PFX != '' }}
         shell: pwsh
         env:
           CERT_PFX: ${{ secrets.CERT_PFX }}
           CERT_PASSWORD: ${{ secrets.CERT_PASSWORD }}
         run: |
+          if ([string]::IsNullOrEmpty($env:CERT_PFX)) { Write-Host "No signing certificate configured, skipping."; exit 0 }
           $pfxPath = Join-Path $env:RUNNER_TEMP "evx-sign.pfx"
           [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CERT_PFX))
           $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:CERT_PASSWORD -AsPlainText -Force)
