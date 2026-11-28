@@ -315,6 +315,38 @@ func TestNewRetriesOn502(t *testing.T) {
 	}
 }
 
+func TestReconnectRetriesOn502(t *testing.T) {
+	srv, wsURL := startFake(t, false)
+	gw, err := New("vm-test", "tok", wsURL)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer gw.Close()
+	// Kill the tunnel, then make the edge answer 502 twice before the
+	// tunnel opens again. Reconnect must ride that out like New does.
+	gw.conn.Close(websocket.StatusNormalClosure, "")
+	var mu sync.Mutex
+	fails := 2
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fails > 0 {
+			fails--
+			http.Error(w, "Bad Gateway", http.StatusBadGateway)
+			return
+		}
+		srv.handler(w, r)
+	}))
+	t.Cleanup(flaky.Close)
+	gw.wsURL = "ws" + strings.TrimPrefix(flaky.URL, "http") + "/v1/noise"
+	if err := gw.Reconnect(); err != nil {
+		t.Fatalf("reconnect with retries: %v", err)
+	}
+	if _, err := gw.ChatHistory(15, ""); err != nil {
+		t.Fatalf("history after reconnect: %v", err)
+	}
+}
+
 func TestSendMessageDoesNothingWhenBaselineFails(t *testing.T) {
 	// A gateway whose history always fails must not open chat.stream.
 	_, wsURL := startFake(t, false)

@@ -30,3 +30,7 @@ export function DownloadFile(arg1) {
 export function NewChat(arg1) {
     return window['go']['main']['App']['NewChat'](arg1);
 }
+
+export function Rename(arg1, arg2) {
+    return window['go']['main']['App']['Rename'](arg1, arg2);
+}

@@ -32,6 +32,29 @@ func TestToSessionThread(t *testing.T) {
 	}
 }
 
+// A side chat the server marks is_thread false but is_primary false is
+// still a thread: the app must keep its session id, or opening it shows
+// the main chat instead (live bug, v0.2.5).
+func TestToSessionPrimaryFalseKeepsID(t *testing.T) {
+	s := toSession(map[string]any{
+		"session_id": "abc", "title": "Trip", "is_thread": false,
+		"is_primary": false, "updated_at_ms": float64(2000),
+	})
+	if s.SessionID == nil || *s.SessionID != "abc" {
+		t.Fatalf("session id = %v", s.SessionID)
+	}
+}
+
+func TestToSessionPrimaryTrueIsMain(t *testing.T) {
+	s := toSession(map[string]any{
+		"session_id": "abc", "title": "", "is_thread": true,
+		"is_primary": true, "updated_at_ms": float64(1000),
+	})
+	if s.SessionID != nil {
+		t.Fatal("is_primary true must have a nil session id")
+	}
+}
+
 func TestToHistoryEventRoles(t *testing.T) {
 	ev := gateway.Event{
 		"seq": float64(7), "event_name": "message.assistant",

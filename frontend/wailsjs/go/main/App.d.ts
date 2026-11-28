@@ -15,3 +15,5 @@ export function Send(arg1: string, arg2: string): Promise<void>;
 export function DownloadFile(arg1: string): Promise<string>;
 
 export function NewChat(arg1: string): Promise<string>;
+
+export function Rename(arg1: string, arg2: string): Promise<void>;

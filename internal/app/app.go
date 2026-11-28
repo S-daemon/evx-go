@@ -197,8 +197,21 @@ func (a *App) ListSessions() ([]SessionItem, error) {
 	return items, nil
 }
 
+// isMainSession ports the reference's is_main: the server marks the
+// main chat with is_primary, and older side chats carry is_thread false,
+// so is_thread alone misclassifies them as main (their clicks then open
+// the main chat's history). is_primary wins when present.
+func isMainSession(s map[string]any) bool {
+	if v, ok := s["is_primary"]; ok {
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	}
+	return !boolField(s, "is_thread")
+}
+
 func toSession(s map[string]any) SessionItem {
-	main := !boolField(s, "is_thread")
+	main := isMainSession(s)
 	var id *string
 	if !main {
 		if v, _ := s["session_id"].(string); v != "" {
@@ -578,6 +591,19 @@ func (a *App) NewChat(title string) (string, error) {
 		}, nil)
 	}
 	return sid, nil
+}
+
+// Rename renames a side chat. A failed rename is the caller's problem;
+// the chat itself already exists.
+func (a *App) Rename(sessionID, title string) error {
+	gw, err := a.gateway()
+	if err != nil {
+		return err
+	}
+	_, err = gw.CallJSON("session.rename", nil, map[string]any{
+		"session_id": sessionID, "title": title,
+	}, nil)
+	return err
 }
 
 // Close closes the tunnel.

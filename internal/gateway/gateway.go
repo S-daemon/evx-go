@@ -136,8 +136,23 @@ func newOnce(vmID, hatchToken, wsURL string) (*Gateway, error) {
 // handshake, stream ids restart). The desktop app holds one long-lived
 // WebSocket, and a home NAT, firewall, antivirus or VPN can silently
 // kill it while idle; without a re-dial every later call fails until
-// the app restarts.
+// the app restarts. The re-dial is retried a few times, like New: the
+// edge answers 502 while the gateway is briefly unreachable, and one
+// failed re-dial must not end the session.
 func (g *Gateway) Reconnect() error {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if err = g.reconnectOnce(); err == nil {
+			return nil
+		}
+		if attempt < 2 {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	return err
+}
+
+func (g *Gateway) reconnectOnce() error {
 	if g.conn != nil {
 		_ = g.conn.Close(websocket.StatusNormalClosure, "reconnect")
 	}

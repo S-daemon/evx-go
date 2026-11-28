@@ -62,3 +62,8 @@ func (a *App) DownloadFile(path string) (string, error) {
 func (a *App) NewChat(title string) (string, error) {
 	return a.core.NewChat(title)
 }
+
+// Rename renames a side chat.
+func (a *App) Rename(sessionID string, title string) error {
+	return a.core.Rename(sessionID, title)
+}
