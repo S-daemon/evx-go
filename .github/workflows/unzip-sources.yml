@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'evx-go-sources.zip'
+  workflow_dispatch:
 jobs:
   unzip:
     runs-on: ubuntu-latest
