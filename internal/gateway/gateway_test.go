@@ -175,6 +175,33 @@ func (s *fakeServer) handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if strings.HasPrefix(path, "/media/raw/") {
+			// A sandbox file: fixed bytes, so DownloadFile can be tested.
+			resp := newMessage("hatch.noise.ApplicationResponse")
+			setInt32(resp, "status", 200)
+			setBytes(resp, "body", []byte{0x89, 'P', 'N', 'G'})
+			setBool(resp, "end_body", true)
+			out := newMessage("hatch.noise.ServiceFrame")
+			setInt(out, "stream_id", sid)
+			setMessage(out, "response", resp)
+			outBytes, _ := proto.Marshal(out)
+			srOut := newMessage("hatch.noise.ServiceResponse")
+			setBytes(srOut, "payload", outBytes)
+			srBytes, _ := proto.Marshal(srOut)
+			fr := newMessage("ingress_rev_proxy.NoiseTransportFrame")
+			setInt(fr, "chunk_id", 4242)
+			setUint(fr, "chunk_index", 0)
+			setUint(fr, "total_chunks", 1)
+			setBytes(fr, "payload", srBytes)
+			frBytes, _ := proto.Marshal(fr)
+			ct, err := sendCS.Encrypt(nil, nil, frBytes)
+			if err != nil {
+				return
+			}
+			if err := conn.Write(ctx, websocket.MessageBinary, ct); err != nil {
+				return
+			}
+		}
 	}
 }
 
@@ -299,5 +326,47 @@ func TestSendMessageDoesNothingWhenBaselineFails(t *testing.T) {
 	gw.conn.Close(websocket.StatusNormalClosure, "")
 	if _, err := gw.SendMessage("hi", "", time.Second, 50*time.Millisecond, 100*time.Millisecond, nil); err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+func TestDownloadFile(t *testing.T) {
+	_, wsURL := startFake(t, false)
+	gw, err := New("vm-test", "tok", wsURL)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer gw.Close()
+
+	b, err := gw.DownloadFile("sandbox://workspace/screen.png")
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	if len(b) != 4 || b[0] != 0x89 || b[1] != 'P' {
+		t.Fatalf("bytes = %v", b)
+	}
+	// A /media/raw/ path and a full media URL resolve to the same file.
+	if _, err := gw.DownloadFile("/media/raw/workspace/screen.png"); err != nil {
+		t.Fatalf("media path: %v", err)
+	}
+	if _, err := gw.DownloadFile("https://vm-test.metaaivm.com/media/raw/workspace/screen.png"); err != nil {
+		t.Fatalf("media url: %v", err)
+	}
+	if _, err := gw.DownloadFile("sandbox://../etc/passwd"); err == nil {
+		t.Fatal("path traversal must be rejected")
+	}
+}
+
+func TestMediaPath(t *testing.T) {
+	cases := map[string]string{
+		"sandbox://workspace/a b.png": "/media/raw/workspace/a%20b.png",
+		"sandbox://media/raw/workspace/a.png": "/media/raw/workspace/a.png",
+		"/media/raw/workspace/a.png": "/media/raw/workspace/a.png",
+		"workspace/a.png": "/media/raw/workspace/a.png",
+	}
+	for in, want := range cases {
+		got, err := mediaPath(in)
+		if err != nil || got != want {
+			t.Fatalf("mediaPath(%q) = %q, %v; want %q", in, got, err, want)
+		}
 	}
 }

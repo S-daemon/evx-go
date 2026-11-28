@@ -52,6 +52,12 @@ func (a *App) Send(text, sessionID string) error {
 	return a.core.Send(text, sessionID)
 }
 
+// DownloadFile fetches a sandbox file's bytes and returns them
+// base64-encoded for the frontend.
+func (a *App) DownloadFile(path string) (string, error) {
+	return a.core.DownloadFile(path)
+}
+
 // NewChat starts a side chat and returns its session id.
 func (a *App) NewChat(title string) (string, error) {
 	return a.core.NewChat(title)

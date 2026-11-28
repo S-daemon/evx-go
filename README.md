@@ -11,13 +11,19 @@ real GUI instead of a terminal UI.
 
 ## Status
 
-**v0.2.3 — Dial retries on 502, friendlier login errors.** The core works and is tested
+**v0.2.4 — Embeds render, resizable window.** The core works and is tested
 offline against a fake Noise gateway (handshake, envelopes, chunk
-reassembly, chat.history, send + reply polling). The Wails desktop app is
-built on top of it: sidebar with all chats, message list, option-widget
-buttons, file attach (sent as text), new chat. Other tabs (Feed, Goals,
+reassembly, chat.history, send + reply polling, media.raw download). The Wails desktop app is
+built on top of it: sidebar with all chats, message list with images,
+file cards and presentation cards rendered from the event data (the
+`[image:...]` / `[[hatch_widget:...]]` placeholders are stripped, like the
+web app does), option-widget buttons, file attach (sent as text for now),
+new chat. The window starts at 1150×650, is resizable, and the layout
+adjusts (sidebar shrinks, then collapses to icons). Other tabs (Feed, Goals,
 Ideas, Tasks, Mail, Files) are honest stubs for now. What is **not** in
-yet: the multi-browser cookie readers (Firefox/Chromium/CDP), `keepalive`,
+yet: sending a file as a real file — the gateway has no upload route, so
+the web app's upload endpoint still has to be found — plus the
+multi-browser cookie readers (Firefox/Chromium/CDP), `keepalive`,
 and `export-cookies`. Those land on top of this engine.
 
 ## Install

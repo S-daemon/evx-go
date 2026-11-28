@@ -4,7 +4,9 @@
 package app
 
 import (
+	"encoding/base64"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -24,13 +26,37 @@ type SessionItem struct {
 	Unread      int64   `json:"unread"`
 }
 
+// FileRef is one file attached to a message: an image, a document, or
+// any other sandbox file. Path is a sandbox:// path or a /media/raw/ path;
+// the bytes come from the gateway's media.raw download, never from the
+// text, which only carries a placeholder for it.
+type FileRef struct {
+	Path    string `json:"path"`
+	Kind    string `json:"kind"`
+	Mime    string `json:"mime,omitempty"`
+	Label   string `json:"label,omitempty"`
+	ByteLen int64  `json:"byte_len,omitempty"`
+}
+
+// CardRef is a small card the web app draws for a presentation event:
+// a link, a finished space build, a browser task, and similar.
+type CardRef struct {
+	Kind     string `json:"kind"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Status   string `json:"status,omitempty"`
+}
+
 // HistoryEvent is one chat.history event, decoded for the UI.
 type HistoryEvent struct {
-	Seq       int64    `json:"seq"`
-	Role      string   `json:"role"`
-	MessageID string   `json:"message_id"`
-	Text      string   `json:"text"`
-	Options   []string `json:"options,omitempty"`
+	Seq       int64     `json:"seq"`
+	Role      string    `json:"role"`
+	MessageID string    `json:"message_id"`
+	Text      string    `json:"text"`
+	Options   []string  `json:"options,omitempty"`
+	Files     []FileRef `json:"files,omitempty"`
+	Card      *CardRef  `json:"card,omitempty"`
 }
 
 // App holds the logged-in session and the gateway connection.
@@ -209,7 +235,9 @@ func (a *App) GetHistory(sessionID string, limit int) ([]HistoryEvent, error) {
 		}
 		out = make([]HistoryEvent, 0, len(evs))
 		for _, ev := range evs {
-			out = append(out, toHistoryEvent(ev))
+			if h, ok := toHistoryEvent(ev); ok {
+				out = append(out, h)
+			}
 		}
 		return nil
 	})
@@ -219,18 +247,31 @@ func (a *App) GetHistory(sessionID string, limit int) ([]HistoryEvent, error) {
 	return out, nil
 }
 
-func toHistoryEvent(ev gateway.Event) HistoryEvent {
+// Placeholders the web app swaps for UI: an inline widget, and a file
+// the user attached. The app must strip them from the text and render
+// the structured data instead, or an image message shows up as raw
+// bytes and placeholders.
+var (
+	widgetRE = regexp.MustCompile(`[ \t]*\[\[?hatch_widget:[^\]\s]+\]\]?`)
+	uploadRE = regexp.MustCompile(`[ \t]*\[(?:image|video|audio|file|document):[^\]\s]+ [^\]]+\]`)
+	linkRE   = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+)
+
+func toHistoryEvent(ev gateway.Event) (HistoryEvent, bool) {
+	name, _ := ev["event_name"].(string)
+	if name != "message.user" && name != "message.assistant" && name != "delta.presentation" {
+		return HistoryEvent{}, false
+	}
 	p, _ := ev["payload"].(map[string]any)
 	role, _ := p["role"].(string)
 	if role == "" {
-		if name, _ := ev["event_name"].(string); name != "" {
-			role = strings.TrimPrefix(name, "message.")
-		}
+		role = strings.TrimPrefix(name, "message.")
 	}
 	text, _ := p["display_text"].(string)
 	if text == "" {
 		text, _ = p["content"].(string)
 	}
+	text = plainText(text)
 	mid, _ := p["message_id"].(string)
 	if mid == "" {
 		mid, _ = ev["message_id"].(string)
@@ -242,14 +283,125 @@ func toHistoryEvent(ev gateway.Event) HistoryEvent {
 	case int64:
 		seq = v
 	}
-	return HistoryEvent{
-		Seq: seq, Role: role, MessageID: mid, Text: text,
-		Options: eventOptions(p),
+	h := HistoryEvent{Seq: seq, Role: role, MessageID: mid}
+	h.Files = eventFiles(p)
+	h.Options = eventOptions(p)
+	if name == "delta.presentation" {
+		h.Card = eventCard(p)
 	}
+	if len(h.Options) > 0 {
+		text = widgetRE.ReplaceAllString(text, "")
+	}
+	if len(h.Files) > 0 {
+		text = uploadRE.ReplaceAllString(text, "")
+	}
+	h.Text = strings.TrimSpace(text)
+	if h.Text == "" && len(h.Files) == 0 && len(h.Options) == 0 && h.Card == nil {
+		return HistoryEvent{}, false
+	}
+	return h, true
+}
+
+// plainText strips the Unicode isolates the web app wraps display text in.
+func plainText(s string) string {
+	return strings.NewReplacer("\u2068", "", "\u2069", "").Replace(s)
+}
+
+// eventFiles lists the files attached to a message event: the
+// metadata.attachments rows first, then the resource lists under
+// payload.data (sandbox:// or /media/raw/ paths, variants.original).
+func eventFiles(p map[string]any) []FileRef {
+	var out []FileRef
+	seen := map[string]bool{}
+	add := func(path, kind, mime, label string, byteLen int64) {
+		if path == "" || seen[path] {
+			return
+		}
+		if !strings.HasPrefix(path, "sandbox://") && !strings.Contains(path, "/media/raw/") {
+			return
+		}
+		seen[path] = true
+		if kind == "" {
+			kind = "file"
+		}
+		out = append(out, FileRef{Path: path, Kind: kind, Mime: mime, Label: label, ByteLen: byteLen})
+	}
+	if meta, _ := p["metadata"].(map[string]any); meta != nil {
+		for _, a := range listOf(meta, "attachments") {
+			am, _ := a.(map[string]any)
+			if am == nil {
+				continue
+			}
+			path, _ := am["path"].(string)
+			mime, _ := am["mime_type"].(string)
+			label, _ := am["filename"].(string)
+			kind := strings.SplitN(mime, "/", 2)[0]
+			if kind != "image" && kind != "video" && kind != "audio" {
+				kind = "file"
+			}
+			add(path, kind, mime, label, intField(am, "bytes_len"))
+		}
+	}
+	if data, _ := p["data"].(map[string]any); data != nil {
+		for key, val := range data {
+			items, ok := val.([]any)
+			if !ok {
+				continue
+			}
+			kind := strings.TrimSuffix(key, "s")
+			if kind != "image" && kind != "video" && kind != "audio" {
+				kind = "file"
+			}
+			for _, item := range items {
+				im, _ := item.(map[string]any)
+				if im == nil {
+					continue
+				}
+				path, _ := im["path"].(string)
+				if path == "" {
+					if variants, _ := im["variants"].(map[string]any); variants != nil {
+						path, _ = variants["original"].(string)
+					}
+				}
+				if missing, _ := im["missing"].(bool); missing {
+					continue
+				}
+				mime, _ := im["mime"].(string)
+				label, _ := im["label"].(string)
+				add(path, kind, mime, label, intField(im, "byte_len"))
+			}
+		}
+	}
+	return out
+}
+
+func listOf(m map[string]any, key string) []any {
+	raw, _ := m[key].([]any)
+	return raw
 }
 
 // eventOptions extracts quick-reply options from an assistant event.
+// The structured form is payload.widgets with kind "option"; the older
+// flat keys stay as a fallback.
 func eventOptions(p map[string]any) []string {
+	if raw, ok := p["widgets"].([]any); ok {
+		for _, w := range raw {
+			wm, _ := w.(map[string]any)
+			if wm == nil || wm["kind"] != "option" {
+				continue
+			}
+			data, _ := wm["data"].(map[string]any)
+			var out []string
+			for _, o := range listOf(data, "options") {
+				if s, ok := o.(string); ok && s != "" {
+					out = append(out, s)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
 	for _, key := range []string{"options", "quick_replies", "suggested_replies"} {
 		raw, ok := p[key].([]any)
 		if !ok {
@@ -275,6 +427,75 @@ func eventOptions(p map[string]any) []string {
 	return nil
 }
 
+// eventCard builds the small card for a presentation event, or nil.
+func eventCard(p map[string]any) *CardRef {
+	kind, _ := p["kind"].(string)
+	data, _ := p["data"].(map[string]any)
+	shown := plainText(strOf(p, "display_text"))
+	link := linkRE.FindStringSubmatch(shown)
+	if link == nil {
+		link = linkRE.FindStringSubmatch(plainText(strOf(p, "fallback_text")))
+	}
+	title, subtitle, url, status := "", "", "", ""
+	if link != nil {
+		title, url = link[1], link[2]
+	} else {
+		title = shown
+	}
+	switch kind {
+	case "external_link":
+		if u := strOf(data, "url"); u != "" {
+			url = u
+		}
+	case "internal_link_action_card":
+		if t := plainText(strOf(data, "title")); t != "" {
+			title = t
+		}
+		subtitle = plainText(strOf(data, "subtitle"))
+		if inner, _ := data["data"].(map[string]any); inner != nil {
+			if u := strOf(inner, "url"); u != "" {
+				url = u
+			}
+		}
+	case "space_build_completed":
+		subtitle = plainText(strOf(data, "summary"))
+		if title != "" && strings.HasPrefix(subtitle, title) {
+			subtitle = strings.TrimLeft(subtitle[len(title):], " \u2014-\u2013:,.")
+		}
+	case "browser_task":
+		site, _ := data["current_site"].(map[string]any)
+		if strOf(data, "activity_title_source") == "state" {
+			shown = plainText(strOf(site, "page_title"))
+		}
+		title = shown
+		if title == "" {
+			title = "Browser task"
+		}
+		subtitle = strOf(site, "domain")
+		status = strOf(data, "display_state")
+		if status == "" {
+			status = strings.ToLower(strOf(data, "status"))
+		}
+	default:
+		head, rest, _ := strings.Cut(shown, "\n")
+		if strings.TrimSpace(head) != "" {
+			title, subtitle = strings.TrimSpace(head), strings.TrimSpace(rest)
+		}
+	}
+	if title == "" {
+		return nil
+	}
+	return &CardRef{Kind: kind, Title: title, Subtitle: subtitle, URL: url, Status: status}
+}
+
+func strOf(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	s, _ := m[key].(string)
+	return s
+}
+
 // Send opens chat.stream and returns at once. The reply arrives through
 // the history poll (GetHistory), like the Python app's send_only.
 // A dead tunnel is re-dialed once and the send retried: a failed write
@@ -283,6 +504,26 @@ func (a *App) Send(text, sessionID string) error {
 	return a.withReconnect(func(gw *gateway.Gateway) error {
 		return gw.SendOnly(text, sessionID)
 	})
+}
+
+// DownloadFile fetches a sandbox file's bytes through the tunnel and
+// returns them base64-encoded for the frontend, which renders images
+// inline and offers other files as downloads. A dead tunnel is re-dialed
+// once, like any other read.
+func (a *App) DownloadFile(path string) (string, error) {
+	var data []byte
+	err := a.withReconnect(func(gw *gateway.Gateway) error {
+		b, err := gw.DownloadFile(path)
+		if err != nil {
+			return err
+		}
+		data = b
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
 }
 
 // NewChat starts a side chat and returns its session id. The server

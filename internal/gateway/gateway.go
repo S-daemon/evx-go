@@ -664,6 +664,68 @@ func (g *Gateway) Sessions() (any, error) {
 	return g.CallJSON("sessions.list", nil, nil, nil)
 }
 
+// DownloadFile returns the bytes of a file in the agent's sandbox. The
+// web app loads these from GET /media/raw/<path> on the VM; here the same
+// request rides the Noise tunnel (plain TLS to the per-VM host is reset
+// at the edge). There is no media.raw route in routes.json — the web app
+// builds it ad-hoc per file, so this method builds its route the same
+// way instead of looking one up.
+func (g *Gateway) DownloadFile(ref string) ([]byte, error) {
+	path, err := mediaPath(ref)
+	if err != nil {
+		return nil, err
+	}
+	route := Route{Method: "media.raw", HTTP: "GET", Path: path}
+	var out []byte
+	_, err = g.exchange("media.raw", nil, nil, nil, 300*time.Second, route, func(b []byte) {
+		out = append(out, b...)
+	})
+	return out, err
+}
+
+// mediaPath maps a sandbox path, media URL, or resource dict to a
+// /media/raw/... path, the way the web app addresses sandbox files.
+func mediaPath(ref string) (string, error) {
+	rel := ref
+	if strings.HasPrefix(rel, "sandbox://") {
+		rel = rel[len("sandbox://"):]
+	} else if strings.HasPrefix(rel, "https://") || strings.HasPrefix(rel, "http://") {
+		u, err := url.Parse(rel)
+		if err != nil {
+			return "", fmt.Errorf("bad sandbox path: %q", ref)
+		}
+		rel = u.Path
+	}
+	rel = strings.TrimLeft(rel, "/")
+	if strings.HasPrefix(rel, "media/raw/") {
+		rel = rel[len("media/raw/"):]
+	}
+	if unq, err := url.PathUnescape(rel); err == nil {
+		rel = unq
+	}
+	if rel == "" {
+		return "", fmt.Errorf("bad sandbox path: %q", ref)
+	}
+	parts := strings.Split(rel, "/")
+	for _, part := range parts {
+		if part == ".." {
+			return "", fmt.Errorf("bad sandbox path: %q", ref)
+		}
+		// Empty segments (double slashes) are dropped, not an error.
+	}
+	escaped := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		escaped = append(escaped, url.PathEscape(part))
+	}
+	if len(escaped) == 0 {
+		return "", fmt.Errorf("bad sandbox path: %q", ref)
+	}
+	return "/media/raw/" + strings.Join(escaped, "/"), nil
+}
+
 // Close closes the tunnel.
 func (g *Gateway) Close() {
 	if g.conn != nil {

@@ -23,7 +23,7 @@ import (
 	"github.com/S-daemon/evx/internal/login"
 )
 
-const version = "0.2.3"
+const version = "0.2.4"
 
 func out(v any) {
 	raw, _ := json.Marshal(v)

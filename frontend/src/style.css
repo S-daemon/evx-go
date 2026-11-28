@@ -100,6 +100,21 @@ button { cursor: pointer; font: inherit; }
 .msg.user { align-self: flex-end; background: var(--bubble-user); border-bottom-right-radius: 4px; }
 .msg.ai { align-self: flex-start; background: var(--bubble-ai); border-bottom-left-radius: 4px; }
 .msg .who { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; font-weight: 700; }
+.msg img { max-width: 100%; border-radius: 10px; margin-top: 8px; display: block; }
+.msg .load-img { margin-top: 8px; border: 1px solid var(--line); background: var(--chip); color: var(--text); border-radius: 8px; padding: 6px 12px; }
+.file-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 8px; padding: 8px 10px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 10px;
+}
+.file-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.embed-card {
+  margin-top: 8px; padding: 10px 12px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 10px;
+}
+.embed-title { font-weight: 700; }
+.embed-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.embed-card a { color: var(--accent); display: inline-block; margin-top: 6px; }
 #thinking { padding: 0 22px 8px; color: var(--muted); font-style: italic; }
 #options { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 22px 10px; }
 .opt {
@@ -136,3 +151,21 @@ button { cursor: pointer; font: inherit; }
 #do-login { padding: 0 18px; border-radius: 9px; border: none; background: var(--accent2); color: #fff; font-weight: 700; }
 .error { color: var(--danger); }
 #stub-view { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+
+/* The window is resizable, so the layout must adjust with it: the
+   sidebar shrinks, then collapses to icons, and bubbles widen. */
+@media (max-width: 1100px) {
+  #sidebar { width: 200px; min-width: 200px; }
+  .msg { max-width: 84%; }
+}
+@media (max-width: 760px) {
+  #sidebar { width: 60px; min-width: 60px; padding: 12px 6px; }
+  #sidebar .brand span:last-child, #chat-search, #sidebar .meta,
+  #sidebar .side-foot .conn { display: none; }
+  #sidebar .side-foot { justify-content: center; border-top: none; }
+  .chat-item { justify-content: center; padding: 8px 4px; }
+  #messages { padding: 12px; }
+  .msg { max-width: 92%; }
+  #tabs { overflow-x: auto; }
+  #chat-title { display: none; }
+}

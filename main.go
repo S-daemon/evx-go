@@ -17,12 +17,11 @@ func main() {
 
 	// Create application with options
 	err := wails.Run(&options.App{
-		Title:            "evx",
-		Width:            1280,
-		Height:           800,
-		MinWidth:         960,
-		MinHeight:        600,
-		WindowStartState: options.Maximised,
+		Title:     "evx",
+		Width:     1150,
+		Height:    650,
+		MinWidth:  760,
+		MinHeight: 480,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

@@ -37,16 +37,106 @@ func TestToHistoryEventRoles(t *testing.T) {
 		"seq": float64(7), "event_name": "message.assistant",
 		"payload": map[string]any{"display_text": "hi", "status": "done"},
 	}
-	h := toHistoryEvent(ev)
-	if h.Role != "assistant" || h.Text != "hi" || h.Seq != 7 {
-		t.Fatalf("got %+v", h)
+	h, ok := toHistoryEvent(ev)
+	if !ok || h.Role != "assistant" || h.Text != "hi" || h.Seq != 7 {
+		t.Fatalf("got %+v ok=%v", h, ok)
 	}
 	ev2 := gateway.Event{
 		"seq": float64(8), "event_name": "message.user",
 		"payload": map[string]any{"role": "user", "content": "yo"},
 	}
-	if h := toHistoryEvent(ev2); h.Role != "user" || h.Text != "yo" {
-		t.Fatalf("got %+v", h)
+	if h, ok := toHistoryEvent(ev2); !ok || h.Role != "user" || h.Text != "yo" {
+		t.Fatalf("got %+v ok=%v", h, ok)
+	}
+}
+
+func TestToHistoryEventImage(t *testing.T) {
+	ev := gateway.Event{
+		"seq": float64(9), "event_name": "message.user",
+		"payload": map[string]any{
+			"role": "user",
+			"display_text": "look [image:abc123 screenshot.png]",
+			"metadata": map[string]any{"attachments": []any{map[string]any{
+				"path": "sandbox://workspace/screen.png", "mime_type": "image/png",
+				"filename": "screen.png", "bytes_len": float64(42000),
+			}}},
+		},
+	}
+	h, ok := toHistoryEvent(ev)
+	if !ok {
+		t.Fatal("image event must not be skipped")
+	}
+	if h.Text != "look" {
+		t.Fatalf("placeholder not stripped: %q", h.Text)
+	}
+	if len(h.Files) != 1 || h.Files[0].Kind != "image" || h.Files[0].Path != "sandbox://workspace/screen.png" {
+		t.Fatalf("files = %+v", h.Files)
+	}
+}
+
+func TestToHistoryEventWidgetOptions(t *testing.T) {
+	ev := gateway.Event{
+		"seq": float64(10), "event_name": "message.assistant",
+		"payload": map[string]any{
+			"role":       "assistant",
+			"display_text": "pick one [[hatch_widget:widget-1]]",
+			"widgets": []any{map[string]any{
+				"kind": "option", "widget_id": "widget-1",
+				"data": map[string]any{"options": []any{"Yes", "No"}},
+			}},
+		},
+	}
+	h, ok := toHistoryEvent(ev)
+	if !ok || h.Text != "pick one" || len(h.Options) != 2 || h.Options[0] != "Yes" {
+		t.Fatalf("got %+v ok=%v", h, ok)
+	}
+}
+
+func TestToHistoryEventPresentation(t *testing.T) {
+	ev := gateway.Event{
+		"seq": float64(11), "event_name": "delta.presentation",
+		"payload": map[string]any{
+			"role": "assistant", "kind": "external_link",
+			"display_text": "[Build #13](https://github.com/x/y/actions/runs/1)",
+			"data": map[string]any{"url": "https://github.com/x/y/actions/runs/1"},
+		},
+	}
+	h, ok := toHistoryEvent(ev)
+	if !ok || h.Card == nil || h.Card.Title != "Build #13" || h.Card.URL == "" {
+		t.Fatalf("got %+v ok=%v", h, ok)
+	}
+}
+
+func TestToHistoryEventSkipped(t *testing.T) {
+	// An event with no text, files, options or card carries nothing to show.
+	ev := gateway.Event{
+		"seq": float64(12), "event_name": "message.assistant",
+		"payload": map[string]any{"role": "assistant", "display_text": ""},
+	}
+	if _, ok := toHistoryEvent(ev); ok {
+		t.Fatal("empty event must be skipped")
+	}
+	// Unknown event kinds never reach the message list.
+	ev2 := gateway.Event{
+		"seq": float64(13), "event_name": "delta.status",
+		"payload": map[string]any{"display_text": "working"},
+	}
+	if _, ok := toHistoryEvent(ev2); ok {
+		t.Fatal("status event must be skipped")
+	}
+}
+
+func TestEventFilesDataResources(t *testing.T) {
+	p := map[string]any{"data": map[string]any{"images": []any{map[string]any{
+		"path": "sandbox://workspace/a.png", "mime": "image/png",
+		"label": "a.png", "byte_len": float64(100),
+	}, map[string]any{
+		"variants": map[string]any{"original": "/media/raw/workspace/b.png"},
+		"mime":     "image/png",
+	}}}}
+	files := eventFiles(p)
+	if len(files) != 2 || files[1].Path != "/media/raw/workspace/b.png" {
+		t.Fatalf("files = %+v", files)
 	}
 }
 
