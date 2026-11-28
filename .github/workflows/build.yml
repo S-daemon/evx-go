@@ -95,6 +95,24 @@ jobs:
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
       - name: Build desktop app
         run: wails build -platform windows/amd64
+      # Sign the desktop .exe when the certificate secrets exist
+      # (CERT_PFX: base64 .pfx, CERT_PASSWORD: its password). The step
+      # is skipped until the secrets are set, so unsigned builds keep
+      # working. The key never leaves GitHub Secrets: it is decoded to
+      # a temp file, imported, used once, then deleted.
+      - name: Sign desktop app
+        if: ${{ secrets.CERT_PFX != '' }}
+        shell: pwsh
+        env:
+          CERT_PFX: ${{ secrets.CERT_PFX }}
+          CERT_PASSWORD: ${{ secrets.CERT_PASSWORD }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "evx-sign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CERT_PFX))
+          $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:CERT_PASSWORD -AsPlainText -Force)
+          Set-AuthenticodeSignature -FilePath build/bin/evx.exe -Certificate $cert -TimestampServer "http://timestamp.digicert.com" -HashAlgorithm SHA256
+          Get-AuthenticodeSignature build/bin/evx.exe | Format-List Status, SignerCertificate
+          Remove-Item $pfxPath -Force
       - name: Upload desktop app
         uses: actions/upload-artifact@v4
         with:
