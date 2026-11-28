@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>evx</title>
+</head>
+<body>
+<div id="app">
+  <!-- Sidebar -->
+  <aside id="sidebar">
+    <div class="side-top">
+      <div class="brand"><span class="brand-dot"></span>evx</div>
+      <button id="new-chat" title="New chat">+</button>
+    </div>
+    <input id="chat-search" type="text" placeholder="Search chats" />
+    <div id="chat-list"></div>
+    <div class="side-foot">
+      <span id="conn-state" class="conn off">offline</span>
+      <button id="login-btn" class="ghost">Log in</button>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main id="main">
+    <header id="topbar">
+      <nav id="tabs">
+        <span class="tab active" data-tab="chat">Chat</span>
+        <span class="tab" data-tab="feed">Feed</span>
+        <span class="tab" data-tab="goals">Goals</span>
+        <span class="tab" data-tab="ideas">Ideas</span>
+        <span class="tab" data-tab="tasks">Tasks</span>
+        <span class="tab" data-tab="mail">Mail</span>
+        <span class="tab" data-tab="files">Files</span>
+      </nav>
+      <span id="chat-title">Main chat</span>
+    </header>
+
+    <div id="login-view" class="hidden">
+      <div class="login-card">
+        <h1>Log in to Muse</h1>
+        <p>evx reads your muse.ai login from the browser. Export the
+        cookies to a file first, then point evx at it.</p>
+        <ol>
+          <li>Open <b>muse.ai</b> in your browser and sign in.</li>
+          <li>Export the cookies as <b>cookies.txt</b> (browser extension,
+          or <code>evx export-cookies</code> in the Python client).</li>
+          <li>Pick the file below.</li>
+        </ol>
+        <div class="login-row">
+          <input id="cookie-path" type="text" placeholder="~/.config/evx/cookies.txt" />
+          <button id="do-login">Log in</button>
+        </div>
+        <p id="login-error" class="error hidden"></p>
+      </div>
+    </div>
+
+    <div id="chat-view">
+      <div id="messages"></div>
+      <div id="thinking" class="hidden">Muse is thinking…</div>
+      <div id="options"></div>
+      <div id="composer">
+        <button id="attach" title="Attach a file (sent as text)">+</button>
+        <input id="input" type="text" placeholder="Message Muse…" autocomplete="off" />
+        <button id="send">Send</button>
+      </div>
+      <input id="file-picker" type="file" class="hidden" />
+    </div>
+
+    <div id="stub-view" class="hidden">
+      <p>This tab is not built yet. Chat works today; the rest is coming.</p>
+    </div>
+  </main>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

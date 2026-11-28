@@ -1,0 +1,22 @@
+# Binaries and build output
+/evx
+/evx.exe
+/dist/
+/*.test
+/*.out
+build/bin
+node_modules
+frontend/dist
+frontend/node_modules
+
+# Go workspace
+/go.work
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local dev
+.env
