@@ -19,7 +19,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git pull --rebase origin main
+          git checkout -- .github/workflows/unzip-sources.yml
           git add -A
           git commit -m "evx-go v0.2.0: Go rewrite, CLI engine + Wails desktop app" || echo "nothing to commit"
+          git pull --rebase origin main
           git push
