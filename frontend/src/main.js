@@ -8,6 +8,8 @@ const $ = (id) => document.getElementById(id);
 
 let connected = false;
 let sessions = [];
+let sessionsLoaded = false; // true once the sidebar has listed chats once
+let sessionsRetry = null; // pending retry timer when the first load fails
 let currentSession = null; // null = main chat
 let lastSeq = 0;
 let pendingEchoes = new Set();
@@ -213,6 +215,16 @@ function renderOptions(options) {
 function renderSessions() {
   const list = $("chat-list");
   list.innerHTML = "";
+  // Before the first successful load the sidebar would be empty while
+  // the tunnel dials (slow when the gateway 502s), and the + button sits
+  // there inviting a click that creates an untitled thread. Say so.
+  if (!sessionsLoaded) {
+    const div = document.createElement("div");
+    div.className = "chat-loading";
+    div.textContent = "Loading chats…";
+    list.appendChild(div);
+    return;
+  }
   const items = [{ session_id: null, title: "Main chat", sub: "Your main chat" }]
     .concat(sessions.map((s) => ({
       session_id: s.session_id,
@@ -246,6 +258,9 @@ async function loadSessions() {
   try {
     const res = await ListSessions();
     sessions = (res || []).filter((s) => !isChannel(s.title));
+    sessionsLoaded = true;
+    if (sessionsRetry) { clearTimeout(sessionsRetry); sessionsRetry = null; }
+    $("new-chat").disabled = false;
     renderSessions();
     setConn(true);
     setStatus("");
@@ -253,6 +268,12 @@ async function loadSessions() {
     console.warn("sessions failed", e);
     setConn(false);
     setStatus("Couldn't load chats — connection lost. Reconnecting…");
+    // The sidebar stays on "Loading chats…" and the + button stays
+    // disabled until a load succeeds; retry instead of leaving it empty.
+    if (!sessionsRetry) {
+      sessionsRetry = setTimeout(() => { sessionsRetry = null; loadSessions(); }, 5000);
+    }
+    renderSessions();
   }
 }
 
@@ -470,7 +491,7 @@ $("new-chat").onclick = async () => {
     await loadSessions();
     await openChat(id, "New chat");
   } catch (e) {
-    addMsg("ai", "Could not start a chat: " + e);
+    addNotice("Could not start a chat: " + e);
   }
 };
 $("chat-search").addEventListener("input", (e) => {
@@ -490,5 +511,11 @@ document.querySelectorAll("#tabs .tab").forEach((tab) => {
     }
   };
 });
+
+// The sidebar starts on "Loading chats…" and the + button disabled, so
+// an empty sidebar at startup never invites a click that creates an
+// untitled thread.
+$("new-chat").disabled = true;
+renderSessions();
 
 window.addEventListener("DOMContentLoaded", boot);
