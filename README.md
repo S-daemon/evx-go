@@ -11,14 +11,11 @@ real GUI instead of a terminal UI.
 
 ## Status
 
-**v0.2.6 — One turn at a time, real chat titles.** The reconnect now
-retries the dial 3 times (a 502 while the gateway is briefly unreachable
-no longer ends the session); a second message sent while Muse is replying
-waits in a visible queue and goes out when the turn closes, instead of
-opening a second stream; side chats are recognised with the reference's
-`is_primary` rule first, so older chats no longer open as the main chat;
-and a fresh side chat takes its title from the first message sent in it
-instead of staying "untitled". The core works and is tested
+**v0.2.7 — Unsupported-format notice.** Attaching an image no longer
+sends its raw bytes as garbled text: the app now shows a "Format not
+supported" notice in the chat and sends nothing, until the web upload
+endpoint is found. Notices are their own style now, never a fake Muse
+message (the over-1 MB warning uses it too). The core works and is tested
 offline against a fake Noise gateway (handshake, envelopes, chunk
 reassembly, chat.history, send + reply polling, media.raw download). The Wails desktop app is
 built on top of it: sidebar with all chats, message list with images,

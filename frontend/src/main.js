@@ -59,6 +59,18 @@ function addMsg(role, text, who) {
   return div;
 }
 
+// addNotice draws an app notice in the message list. It is not a Muse
+// message, so it gets no name and no bubble: notices must never look
+// like something Muse said.
+function addNotice(text) {
+  const div = document.createElement("div");
+  div.className = "msg notice";
+  div.textContent = text;
+  $("messages").appendChild(div);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return div;
+}
+
 // renderEvent draws one history event the way the web app does: its text,
 // then its files (images inline, other files as download cards) and its
 // card, if any. The backend already stripped the [image:...] and
@@ -391,7 +403,14 @@ async function maybeRename(sessionId, text) {
 async function attachFile(file) {
   if (!file) return;
   if (file.size > 1024 * 1024) {
-    addMsg("ai", "File too big (over 1 MB). Send it in the Muse app instead.");
+    addNotice("File too big (over 1 MB). Send it in the Muse app instead.");
+    return;
+  }
+  // Images cannot be sent as real files yet — the gateway has no upload
+  // route — so attaching one used to send its raw bytes as garbled text.
+  // Say so instead, and send nothing.
+  if ((file.type || "").startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(file.name || "")) {
+    addNotice("Format not supported: images can't be sent from the app yet. Attach the image from the web chat instead.");
     return;
   }
   const text = await file.text();
